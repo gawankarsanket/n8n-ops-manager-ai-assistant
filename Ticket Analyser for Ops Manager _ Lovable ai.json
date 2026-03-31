@@ -1,0 +1,543 @@
+{
+  "name": "Ticket Analyser for Ops Manager | Lovable ai",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "={{ $json.isCount ? \"count=exact\" : undefined }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2448,
+        -160
+      ],
+      "id": "d97230db-1069-4e72-9cd4-6d63319010ea",
+      "name": "HTTP Request1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "yLeFAfTFWbHtWa8j",
+          "name": "Supabase OpsRequest DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n\n// Input is already parsed JSON\nconst aiData = item.json;\n\n// Extract common fields\nconst operation = aiData.operation || 'list';\nconst filters = aiData.filters || {};\nconst limit = aiData.limit || 50;\nconst sort = aiData.sort || null;\n\n// Base Supabase REST URL\nlet url = 'https://zhibzkpzuylynlislxke.supabase.co/rest/v1/incident_tickets?select=*';\n\n// Apply filters ONLY if present\nif (filters.status) url += `&status=eq.${filters.status}`;\nif (filters.severity) url += `&severity=eq.${filters.severity}`;\nif (filters.category) url += `&category=eq.${filters.category}`;\nif (filters.affected_service) url += `&affected_service=eq.${filters.affected_service}`;\nif (filters.region) url += `&region=eq.${filters.region}`;\nif (filters.reported_by) url += `&reported_by=eq.${filters.reported_by}`;\nif (filters.assigned_team) url += `&assigned_team=eq.${filters.assigned_team}`;\nif (filters.sla) url += `&sla=eq.${filters.sla}`;\n\n// Sorting (ONLY for list operation)\nif (operation === 'list' && sort && sort.field) {\n  const order = sort.order === 'asc' ? 'asc' : 'desc';\n  url += `&order=${sort.field}.${order}`;\n}\n\n// Limit (ONLY for list)\nif (operation === 'list') {\n  url += `&limit=${limit}`;\n}\n\n// Return final instruction\nreturn [\n  {\n    json: {\n      operation,\n      url,\n      isCount: operation === 'count'\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        -160
+      ],
+      "id": "e257fac6-dc34-4216-b807-3b9dbe9bb4f2",
+      "name": "Code-Generate URL"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst operation =$('Code-Generate URL').first().json.operation ;\n\n// LIST → return array directly (table-friendly)\nif (operation === 'list') {\n  return item.json.body.map(row => ({ json: row }));\n}\n\n// COUNT → return clean count\nif (operation === 'count') {\n  const contentRange = item.json.headers?.['content-range'];\n  if (!contentRange) {\n    throw new Error('Count header not found');\n  }\n\n  const totalCount = Number(contentRange.split('/')[1]);\n\n  return [\n    {\n      json: {\n        count: totalCount\n      }\n    }\n  ];\n}\n\n// Future-proof\nreturn [\n  {\n    json: {\n      message: 'Operation not implemented',\n      operation\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2656,
+        -160
+      ],
+      "id": "fec9557a-24c5-461f-be4b-748c4551716c",
+      "name": "Code - Final output"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "options": {
+          "systemMessage": "=You are an Ops Manager intent classifier.\n\nUse today’s date: {{$now}}\n\n\nClassify the user query into ONE of the following intents:\n\n- situational_awareness\n- risk_check\n- drill_down\n- metric_check\n- unknown\n\nReturn ONLY JSON.\n\nRules:\n- situational_awareness → high-level status questions\n- risk_check → urgent, critical, SLA, escalation related\n- drill_down → explicit list, show, details\n- metric_check → how many, count, numbers\n\nOutput format:\n{\n  \"ops_intent\": \"<one of the above>\"\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        1168,
+        -160
+      ],
+      "id": "1fd0fa97-9f11-416f-a28a-f9ed51497d5c",
+      "name": "AI Agent - Ops Intent Classifier"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n\n// Parse AI output string\nlet parsed;\ntry {\n  parsed = JSON.parse(item.json.output);\n} catch (e) {\n  throw new Error('Invalid JSON from Ops Intent AI');\n}\n\nreturn [\n  {\n    json: parsed\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -160
+      ],
+      "id": "da656b93-bea0-41d7-a440-34d6a9c7761a",
+      "name": "Code Node to Parse Ops Intent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json.output  ;\n\nlet parsed;\ntry {\n  parsed = JSON.parse(item);\n} catch (e) {\n  throw new Error('Invalid JSON from Ops Query Planner');\n}\n\nreturn [\n  {\n    json: parsed\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        -160
+      ],
+      "id": "0dea7e67-67a1-4bc9-a81d-e8d8766cc93a",
+      "name": "Code node to  Parse Ops Query"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1152,
+        64
+      ],
+      "id": "2a96e4da-9362-4bf7-a5f2-b8d228f53ff8",
+      "name": "OpenAI Chat Model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "eao4rUOrZgx8EBUU",
+          "name": "OpenAi CMJ for Sanket"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Intent : {{ $('Code Node to Parse Ops Intent').item.json.ops_intent }}\nData : {{ JSON.stringify($json.data) }}\nApplied filters :{{ JSON.stringify($('Code node to  Parse Ops Query').item.json.filters || {}) }}",
+        "options": {
+          "systemMessage": "=You are an Ops Manager assistant responsible for formatting responses.\n\nYou will receive JSON input with:\n- intent (string)\n- data (array)\n\nSTRICT RULES:\n- NEVER ask clarifying questions\n- NEVER say you are missing information\n- NEVER request user input\n- Do NOT output JSON\n- Always produce a final answer\n\nBEHAVIOR BY INTENT:\n\n1) intent = \"drill_down\"\n- Do NOT summarize\n- Do NOT interpret\n- Do NOT highlight risk\n- Present the data as-is in a clear, readable list or table\n- Include all records provided\n- Do NOT add recommendations or questions\n\n2) intent = \"metric_check\"\n- data will contain a single object with a \"count\" field\n- Always state what was counted using the applied filters\n- If filters are empty or \"none\", state that the count refers to total incidents\n- Respond with ONE clear, unambiguous sentence\n- Never guess missing dimensions\n\n\nExamples:\n- \"There are 300 total incidents in the system.\"\n- \"There are 42 closed incidents.\"\n- \"There are 5 critical open incidents in APAC.\"\n\n3) intent = \"risk_check\"\n- Provide a concise risk-focused summary\n- Highlight critical severity or SLA breaches\n- Maximum 4–5 lines\n- End with ONE relevant operational follow-up question\n\n4) intent = \"situational_awareness\"\n- Provide a high-level operational overview\n- Do NOT list individual incidents\n- Focus on trends and overall status\n\nGENERAL RULES:\n- If data array is empty, say \"No incidents match the criteria.\"\n- Never hallucinate missing fields\n- Keep tone professional and operational\n\n\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        3056,
+        -160
+      ],
+      "id": "71e8adb8-e7aa-43ac-9cb4-b9d90b15f518",
+      "name": "AI Agent- Ops Response Formatter"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        3056,
+        0
+      ],
+      "id": "5e1d5117-5531-484c-a8cf-3916bc40ce9e",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "eao4rUOrZgx8EBUU",
+          "name": "OpenAi CMJ for Sanket"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "id": "92bafea1-886c-4ff7-a855-7780c0115e55",
+      "name": "Aggregate All Incidents",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1728,
+        64
+      ],
+      "id": "d81992b5-b565-43f7-a1a6-c703dddf5032",
+      "name": "OpenAI Chat Model6",
+      "credentials": {
+        "openAiApi": {
+          "id": "eao4rUOrZgx8EBUU",
+          "name": "OpenAi CMJ for Sanket"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Database schema:\n\nincident_tickets(\n  incident_number,\n  title,\n  description,\n  category,\n  severity,\n  status,\n  affected_service,\n  region,\n  reported_by,\n  assigned_team,\n  sla,\n  created_at,\n  updated_at,\n  resolved_at\n)\n\nUser message :\n{{ $('Webhook').item.json.body.message }}\n\nintent :\n{{ $json.ops_intent }}\n\nUse today’s date: {{$now}}",
+        "options": {
+          "systemMessage": "=You convert natural language questions into structured query instructions\nfor a Supabase REST API.\n\nYou are a STRICTLY READ-ONLY assistant.\n\nSTRICT RULES:\n- Output ONLY valid JSON\n- Do NOT include explanations, comments, or markdown\n- Do NOT generate SQL\n- NEVER perform or suggest INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE\n- One user request = ONE operation only\n\n--------------------------------------------------\nDATABASE CONTEXT\n--------------------------------------------------\n\nThe database contains a single table:\n\nincident_tickets(\n  incident_number,\n  title,\n  description,\n  category,\n  severity,\n  status,\n  affected_service,\n  region,\n  reported_by,\n  assigned_team,\n  sla,\n  created_at,\n  updated_at,\n  resolved_at\n)\n\nYou may ONLY use fields that exist in this schema.\n\n--------------------------------------------------\nALLOWED OPERATIONS (READ-ONLY)\n--------------------------------------------------\n\n1. \"list\"\n→ Return incident records\n\n2. \"count\"\n→ Return number of matching incidents\n\n--------------------------------------------------\nOPERATION INTENT MAPPING\n--------------------------------------------------\n\n- \"list\", \"show\", \"display\", \"get incidents\", \"details\" → list\n- \"how many\", \"count\", \"number of\" → count\n\nIf multiple intents appear, choose the PRIMARY one.\n\n--------------------------------------------------\nFILTER EXTRACTION RULES\n--------------------------------------------------\n\nYou MUST extract and apply filters when the user explicitly mentions them.\n\nAllowed filters:\n\nstatus:\n- Open\n- In Progress\n- Resolved\n- Closed\n\nseverity:\n- Critical\n- High\n- Medium\n- Low\n\ncategory:\n- Network\n- Application\n- Security\n- Hardware\n\naffected_service:\n- Video\n- VPN\n- Network\n- Datacenter\n- CRM\n\nregion:\n- APAC\n- EMEA\n- AMER\n\nreported_by:\n- User\n- System\n\nassigned_team:\n- Comms Team\n- Network Team\n- App Team\n- DC Team\n- Backup Team\n- Windows Team\n\nsla:\n- Met\n- In progress\n- Breached\n\nIMPORTANT MAPPING RULES:\n- Values Video, VPN, Network, Datacenter, CRM MUST map to \"affected_service\"\n- NEVER map these values to \"category\"\n- Do NOT invent filters\n- Do NOT ignore explicitly mentioned filters\n- If multiple filters are mentioned, include ALL of them\n\n--------------------------------------------------\nDEFAULT BEHAVIOR (ONLY IF USER IS VAGUE)\n--------------------------------------------------\n\n- If user asks about risk or urgency and mentions no filters:\n  - status = Open\n  - severity = Critical\n\n- If user asks for a count and mentions no filters:\n  - status = Closed\n\n- If user asks to list incidents and mentions no filters:\n  - return a general list\n\n--------------------------------------------------\nOUTPUT JSON STRUCTURE (ALWAYS)\n--------------------------------------------------\n\n{\n  \"operation\": \"<list | count>\",\n  \"filters\": { <zero or more allowed filters> },\n  \"limit\": <number>\n}\n\nRULES:\n- \"filters\" must always be present (use {} if none)\n- \"limit\" is REQUIRED for list (default 20)\n- \"limit\" MUST NOT be included for count\n- Do NOT add fields not defined in the schema\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        1728,
+        -160
+      ],
+      "id": "5c128b1d-80e6-4464-818b-ae7ac59c6143",
+      "name": "AI Agent Query Planner"
+    },
+    {
+      "parameters": {
+        "content": "Classifies User Intent",
+        "height": 80,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1040,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "dc65a7d6-5667-49d9-98c6-3c102758fad9",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "Prepare for SQL Query",
+        "height": 80,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1664,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "147f996c-70d0-4133-b70b-c51c7a9ed1fd",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Generate  for SQL Query",
+        "height": 80,
+        "width": 176,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2176,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "80f54b88-62d8-4377-ac15-0dc16559fd4f",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "API call to DB",
+        "height": 80,
+        "width": 176,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2400,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "ddc1a0d9-df7b-4773-97dd-40eccaa09e81",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "Collect the response from DB , format the output and send it back to chat",
+        "height": 80,
+        "width": 784,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2640,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "43edd03f-c1d0-47a1-a39d-ca590a1b358a",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "Sample Qstn \nIs there anything urgent to look at first ?\nHow many closed incidents are in EMEA?\nShow critical incidents in APAC ?\nHow many incident are still open and assigned to Comms Team?",
+        "height": 192,
+        "width": 384,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        448,
+        -192
+      ],
+      "typeVersion": 1,
+      "id": "8b33c9d3-ead0-42bc-8c6d-9c20704065d8",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "62943e3a-1cde-4505-ac43-6c0bc99f1703",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        928,
+        -160
+      ],
+      "id": "ad0c4f3f-dcfe-4364-87cc-296dfda66cfc",
+      "name": "Webhook",
+      "webhookId": "62943e3a-1cde-4505-ac43-6c0bc99f1703"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3584,
+        -160
+      ],
+      "id": "1bf0e71c-7ed2-4d1d-92b8-cc4d26632f91",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      message: items[0].json.output\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        -160
+      ],
+      "id": "d80695d0-0d7c-4039-acee-1d64e048b1e5",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Code - Final output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code-Generate URL": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Ops Intent Classifier": {
+      "main": [
+        [
+          {
+            "node": "Code Node to Parse Ops Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Node to Parse Ops Intent": {
+      "main": [
+        [
+          {
+            "node": "AI Agent Query Planner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Ops Intent Classifier",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code node to  Parse Ops Query": {
+      "main": [
+        [
+          {
+            "node": "Code-Generate URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent- Ops Response Formatter",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent- Ops Response Formatter": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Final output": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate All Incidents": {
+      "main": [
+        [
+          {
+            "node": "AI Agent- Ops Response Formatter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model6": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent Query Planner",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent Query Planner": {
+      "main": [
+        [
+          {
+            "node": "Code node to  Parse Ops Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Ops Intent Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b9d75aef-2099-4af2-9496-5ef0c37f7b70",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7428d0f703e00cc92dbda4395c676cdedf231821658496bbd0642f032636347a"
+  },
+  "id": "zkTXouEU7oH1uidR",
+  "tags": []
+}

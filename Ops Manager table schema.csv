@@ -1,0 +1,16 @@
+table_name,column_name,data_type,is_nullable
+incident_tickets,id,uuid,NO
+incident_tickets,incident_number,text,NO
+incident_tickets,title,text,NO
+incident_tickets,description,text,YES
+incident_tickets,category,text,YES
+incident_tickets,severity,text,YES
+incident_tickets,status,text,YES
+incident_tickets,affected_service,text,YES
+incident_tickets,region,text,YES
+incident_tickets,reported_by,text,YES
+incident_tickets,assigned_team,text,YES
+incident_tickets,sla,text,YES
+incident_tickets,created_at,timestamp without time zone,YES
+incident_tickets,updated_at,timestamp without time zone,YES
+incident_tickets,resolved_at,timestamp without time zone,YES
